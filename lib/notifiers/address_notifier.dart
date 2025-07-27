@@ -132,6 +132,9 @@ class AddressStore with ChangeNotifier {
     if (address.userType == 'S') {
       return;
     }
+    if (address.id != '${address.code}_TV001') {
+      return;
+    }
     final index = _findAddress('manager_${address.code}');
     if (index < 0) {
       return;

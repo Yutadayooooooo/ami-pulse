@@ -800,29 +800,29 @@ class _ManagerPageState extends State<ManagerPage>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              SizedBox(
-                                width: 64.0,
-                                height: iconSize - 20.0,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    primary: Colors.blue,
-                                    onPrimary: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  child: const Text("Web会議",
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  onPressed: () async {
-                                    _toMeet();
-                                  },
-                                ),
-                              ),
+                              // SizedBox(
+                              //   width: 64.0,
+                              //   height: iconSize - 20.0,
+                              //   child: ElevatedButton(
+                              //     style: ElevatedButton.styleFrom(
+                              //       primary: Colors.blue,
+                              //       onPrimary: Colors.white,
+                              //       padding: const EdgeInsets.symmetric(horizontal: 2),
+                              //       shape: RoundedRectangleBorder(
+                              //         borderRadius: BorderRadius.circular(8),
+                              //       ),
+                              //     ),
+                              //     child: const Text("Web会議",
+                              //       style: TextStyle(
+                              //         fontSize: 12,
+                              //         color: Colors.white,
+                              //       ),
+                              //     ),
+                              //     onPressed: () async {
+                              //       _toMeet();
+                              //     },
+                              //   ),
+                              // ),
                               const SizedBox(width: 8,),
                               SizedBox(
                                 width: 50.0,

@@ -92,6 +92,7 @@ class Peer {
 
     if (peerConnection != null) {
       peerConnection!.close();
+      peerConnection!.dispose();
     }
 
     _peerConnections.forEach((key, pc) {

@@ -376,6 +376,20 @@ class _SettingPageState extends State<SettingPage> {
       ]);
     }
 
+    if (dispType == '2' && AppDefine.useWebLiveImage) {
+      var webLiveImageInterval = AppManager.appsettings['WEBLIVEIMAGEINTERVAL'];
+      listContainers.addAll([
+        nextListContainer('撮影データ更新間隔', AppManager.webLiveImageIntervalText(webLiveImageInterval), () async {
+          var result = await Navigator.of(context)
+              .push(MaterialPageRoute(builder: (context) => SettingSelectPage(keyName: 'WEBLIVEIMAGEINTERVAL', value: webLiveImageInterval)));
+          AppManager.appsettings['WEBLIVEIMAGEINTERVAL'] = result;
+          setState(() {
+            _savedSwitch = !_savedSwitch;
+          });
+        }),
+      ]);
+    }
+
     if (Platform.isIOS && dispType == '1') {
       listContainers.addAll([
         switchListContainer('ボリューム呼び出し', 'VOLUME_CALL'),

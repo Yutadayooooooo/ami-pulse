@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:amiapp/appdefine.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -85,8 +88,12 @@ class _LivePageState extends State<LivePage> with WidgetsBindingObserver, Socket
   }
 
   void _open() async {
+    int seconds = 1;
+    if (AppDefine.useWebLiveImage) {
+      seconds = AppManager.webLiveImageInterval(AppManager.appsettings['WEBLIVEIMAGEINTERVAL']);
+    }
     peer.localStream = await peer.createStream('sendonly', true);
-    _timer = Timer.periodic(const Duration(milliseconds: 1000), (Timer timer) {
+    _timer = Timer.periodic(Duration(seconds: seconds), (Timer timer) {
       _capture();
     });
   }
@@ -117,6 +124,10 @@ class _LivePageState extends State<LivePage> with WidgetsBindingObserver, Socket
       if (track != null) {
         var captured = await track.captureFrame();
         var image64 = base64Encode(captured.asUint8List());
+        print('capture');
+        if (AppDefine.useWebLiveImage) {
+          _postLiveImage(image64);
+        }
         socketservice.io.emit("viewcan_image", [image64]);
       }
     } catch (e) {
@@ -124,6 +135,30 @@ class _LivePageState extends State<LivePage> with WidgetsBindingObserver, Socket
     } finally {
       _capturing = false;
     }
+  }
+
+  Future<void> _postLiveImage(image64) async {
+    var mstId = AppManager.settings['MYID'].replaceAll(AppManager.settings['DELEGATORCODE'] + "_", "");
+    final dio = Dio();
+    var data = await dio.post(
+      '${AppDefine.baseURL}app/store_live_image',
+      data: FormData.fromMap(
+          {
+            'code': AppManager.settings['DELEGATORCODE'],
+            'mst_id': mstId,
+            'token': AppManager.settings['api_token'],
+            'image': image64
+          }
+      ),
+      options: Options(headers: {
+        HttpHeaders.contentTypeHeader: "application/json",
+      }),
+    ).then((response) {
+      return response.data;
+    }).catchError((err) {
+      print(err);
+      return null;
+    });
   }
 
   void _toSetting() async {

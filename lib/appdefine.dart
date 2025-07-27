@@ -12,6 +12,12 @@ class AppDefine {
   static const _amiApp = true;
   static bool get amiApp => _amiApp;
 
+  // ライブ画像アップロード
+  static bool useWebLiveImage = true;
+
+  // SPO2結果表示
+  static bool showSpo2 = true;
+
   static const kiyakuURL = 'https://happybell.biz/terms/index.html';
   static const policyURL = 'https://happybell.biz/privacy/index.html';
   static const signUpURL = 'https://happybell.biz/sign_up/index.html';

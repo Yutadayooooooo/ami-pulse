@@ -195,7 +195,11 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
         AppManager.status == AppStatus.MultiToTalk) {
       return;
     }
-    if (AppManager.safetyCheckId == AppManager.selectUser!.id) {
+    var selectUserId = '';
+    if (AppManager.selectUser != null) {
+      selectUserId = AppManager.selectUser!.id;
+    }
+    if (AppManager.safetyCheckId == selectUserId) {
       return;
     }
     audio.stopButtonCall();
@@ -206,8 +210,8 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
       // recsocket.close();
     }
 
-    context.read<AddressStore>().setSensor(AppManager.selectUser!.id, '');
-    context.read<AddressStore>().setCalled(AppManager.selectUser!.id, 0);
+    context.read<AddressStore>().setSensor(selectUserId, '');
+    context.read<AddressStore>().setCalled(selectUserId, 0);
 
     AppManager.selectUser = null;
     Navigator.of(context).pop();
@@ -339,6 +343,7 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
 
     if (AppManager.status == AppStatus.Multi) {
       if (socketioservice != null) {
+        socketioservice!.roomDelegate = null;
         socketioservice!.disconnect();
       }
       // if (roomsocket != null) {
@@ -697,7 +702,7 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
         print("_threewayToCall myId = from");
         AppManager.talkId1 = to;
         setAppStatus(AppStatus.MultiToTalk);
-        await Future.delayed(Duration(seconds: 1));
+        await Future.delayed(const Duration(milliseconds: 500));
         peer.invite(to, 'video', true);
       } else if (AppManager.myId == to) {
         print("_threewayToCall myId = to");
@@ -1849,7 +1854,7 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
       if (size.width < 500) {
         return "assets/images/talk/call_bg_s_landscape.png";
       }
-      return "assets/images/talk/call_bg_landscape.png";
+      return "assets/images/talk/call_bg_s_landscape.png";
     }
     if (size.width < 500) {
       return "assets/images/talk/call_bg_s.png";
@@ -1902,7 +1907,7 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
       _onRecordEnd(data);
     }
     else if (messageId == 'iceCandidate') {
-      print(data);
+      // print(data);
       if (data["name"] == null || data["candidate"] == null) {
         return;
       }
@@ -1932,7 +1937,8 @@ class StaffTalkViewPageState extends State<StaffTalkViewPage>
 
     var data = message['data'];
 
-    data.forEach((name) {
+    data.forEach((name) async {
+      await Future.delayed(const Duration(milliseconds: 500));
       _onParticipant(name.toString());
     });
   }

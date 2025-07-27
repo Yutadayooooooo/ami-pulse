@@ -29,7 +29,13 @@ enum AppStatus {
 class AppManager {
   static var settings = {};
   static bool isManager = false;
-  static dynamic appsettings = {"AUTO_RECEIVE": "0", "SLEEP_MODE": "0", "SLEEP_CLOCK": "0", "SLEEPMODEBRIGHTNESS": "0", "SENSOR0": "0", "SENSOR1": "0", "SENSOR2": "0", "SENSOR3": "0", "SENSOR4": "0", "SENSOR5": "0", "SENSOR8": "0", "SENSOR9": "0", "RINGTONE": "0", "CALLSCREENIMAGE": "0", "CALLSCREENIMAGEL": "0", "VOLUME_CALL": "0", "CLOCKDISP": "0", "DISPLAYNUM": "3", "CALLSTATUSDISP": "0"};
+  static dynamic appsettings = {
+    "AUTO_RECEIVE": "0", "SLEEP_MODE": "0", "SLEEP_CLOCK": "0", "SLEEPMODEBRIGHTNESS": "0",
+    "SENSOR0": "0", "SENSOR1": "0", "SENSOR2": "0", "SENSOR3": "0", "SENSOR4": "0", "SENSOR5": "0", "SENSOR8": "0", "SENSOR9": "0",
+    "RINGTONE": "0", "CALLSCREENIMAGE": "0", "CALLSCREENIMAGEL": "0", "VOLUME_CALL": "0",
+    "CLOCKDISP": "0", "DISPLAYNUM": "3", "CALLSTATUSDISP": "0",
+    "WEBLIVEIMAGEINTERVAL": "6"
+  };
   static var autoreceives = {};
   static var authReceives = {};
   static List<List<String>> ringtones = [];
@@ -102,7 +108,13 @@ class AppManager {
   }
 
   static dynamic initialAppSettings() {
-    return {"AUTO_RECEIVE": "0", "SLEEP_MODE": "0", "SLEEP_CLOCK": "0", "SLEEPMODEBRIGHTNESS": "0", "SENSOR0": "0", "SENSOR1": "0", "SENSOR2": "0", "SENSOR3": "0", "SENSOR4": "0", "SENSOR5": "0", "SENSOR8": "0", "SENSOR9": "0", "RINGTONE": "0", "CALLSCREENIMAGE": "0", "CALLSCREENIMAGEL": "0", "VOLUME_CALL": "0", "CLOCKDISP": "0", "DISPLAYNUM": "3", "CALLSTATUSDISP": "0"};
+    return {
+      "AUTO_RECEIVE": "0", "SLEEP_MODE": "0", "SLEEP_CLOCK": "0", "SLEEPMODEBRIGHTNESS": "0",
+      "SENSOR0": "0", "SENSOR1": "0", "SENSOR2": "0", "SENSOR3": "0", "SENSOR4": "0", "SENSOR5": "0", "SENSOR8": "0", "SENSOR9": "0",
+      "RINGTONE": "0", "CALLSCREENIMAGE": "0", "CALLSCREENIMAGEL": "0", "VOLUME_CALL": "0",
+      "CLOCKDISP": "0", "DISPLAYNUM": "3", "CALLSTATUSDISP": "0",
+      "WEBLIVEIMAGEINTERVAL": "6"
+    };
   }
 
   static Future<bool> loadSetting() async {
@@ -262,6 +274,38 @@ class AppManager {
       return "assets/images/room_bg_landscape.png";
     }
     return "assets/images/room_bg.png";
+  }
+
+  static String webLiveImageIntervalText(String type) {
+    if (type == '1') {
+      return '10秒';
+    }
+    else if (type == '2') {
+      return '20秒';
+    }
+    else if (type == '3') {
+      return '30秒';
+    }
+    else if (type == '6') {
+      return '60秒';
+    }
+    return '';
+  }
+
+  static int webLiveImageInterval(String type) {
+    if (type == '1') {
+      return 10;
+    }
+    else if (type == '2') {
+      return 20;
+    }
+    else if (type == '3') {
+      return 30;
+    }
+    else if (type == '6') {
+      return 60;
+    }
+    return 1;
   }
 
   static setStatusBarHidden(bool show) {

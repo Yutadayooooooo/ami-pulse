@@ -11,6 +11,7 @@ class AudioService {
   AssetsAudioPlayer? _ringtone;
   AssetsAudioPlayer? _call;
   AssetsAudioPlayer? _buttonCall;
+  AssetsAudioPlayer? _spo2;
 
   factory AudioService() {
     return _instance;
@@ -111,5 +112,25 @@ class AudioService {
       _ringtone!.dispose();
       _ringtone = null;
     }
+  }
+
+  Future<void> spo2() async {
+    if (_spo2 != null) {
+      return;
+    }
+    _spo2 = AssetsAudioPlayer();
+    await _spo2!.open(Audio(
+        '/assets/sounds/spo2.mp3'
+    ), loopMode: LoopMode.single);
+    await _spo2!.play();
+  }
+
+  Future<void> stopSpo2() async {
+    if (_spo2 == null) {
+      return;
+    }
+    await _spo2?.stop();
+    _spo2?.dispose();
+    _spo2 = null;
   }
 }

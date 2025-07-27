@@ -7,10 +7,10 @@ import '../services/sensor.dart';
 
 class StaffUtil {
 
-  static Widget managerAddressCell(Address address, Function selectAddress) {
+  static Widget managerAddressCell(Address address, Address? tvAddress, Function selectAddress, {Widget? spo2ValueWidget}) {
     String liveText = '';
     Uint8List bytes = Uint8List(0);
-    var baseImageName = 'assets/images/status/addr.png';
+    var baseImageName = 'assets/images/status/dummy.png';
     if (address.sensors.isNotEmpty) {
       print("biosliv image");
       var sensorImage = SensorService.biosilverImageName(address.sensors);
@@ -39,6 +39,7 @@ class StaffUtil {
       imageName = 'assets/images/status/addr_supported.png';
     }
     else if (address.status == 0 || address.status == 1) {
+      imageName = 'assets/images/status/addr.png';
       if (address.sensors.isNotEmpty) {
         print("biosliv image");
         var sensorImage = SensorService.biosilverImageName(address.sensors);
@@ -72,9 +73,6 @@ class StaffUtil {
     }
     else if (address.status == 9) {
       liveText = 'LIVE';
-      if (address.liveimage.isNotEmpty) {
-        bytes = base64Decode(address.liveimage);
-      }
     }
     else if (address.status == -1) {
       if (address.sensors.isNotEmpty) {
@@ -91,7 +89,15 @@ class StaffUtil {
       }
     }
 
-    var imageWidget = (imageName.isEmpty && bytes.isNotEmpty) ? Image.memory(
+    var tvAddressStatus = -1;
+    if (tvAddress != null) {
+      tvAddressStatus = tvAddress.status;
+    }
+    if ((imageName.isEmpty || imageName == 'assets/images/status/dummy.png' || imageName == 'assets/images/status/addr.png') && tvAddressStatus != -1 && address.liveimage.isNotEmpty) {
+      bytes = base64Decode(address.liveimage);
+    }
+
+    var imageWidget = bytes.isNotEmpty ? Image.memory(
       bytes,
       fit: BoxFit.cover,
       gaplessPlayback: true,
@@ -146,6 +152,8 @@ class StaffUtil {
             ),
           ),
         ),
+        if (spo2ValueWidget != null)
+          spo2ValueWidget,
       ],
     );
   }
@@ -290,4 +298,5 @@ class StaffUtil {
       ),
     );
   }
+
 }

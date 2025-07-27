@@ -1,0 +1,9 @@
+/* 
+  InfoPlist.strings
+  Runner
+
+  Created by Happy Bell Inc. on 2023/12/13.
+  
+*/
+CFBundleDisplayName = "Ami Pulse";
+NSHumanReadableCopyright = "2005-2024 Happy Bell Inc. All rights reserved.";

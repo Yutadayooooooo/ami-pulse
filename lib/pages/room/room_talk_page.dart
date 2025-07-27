@@ -128,7 +128,7 @@ class RoomTalkPageState extends State<RoomTalkPage>
 
     } else if (state == AppLifecycleState.paused) {
       if (AppManager.status == AppStatus.Call) {
-        _cancelcall();
+        _cancelCall();
       } else {
         _close();
       }
@@ -204,7 +204,7 @@ class RoomTalkPageState extends State<RoomTalkPage>
       return;
     }
     if (AppManager.status == AppStatus.Call) {
-      _cancelcall();
+      _cancelCall();
     } else if (AppManager.selectUser!.call == 1) {
       _rejectCall();
     } else {
@@ -229,12 +229,12 @@ class RoomTalkPageState extends State<RoomTalkPage>
     await audio.call();
     socketservice.io.emit("call", [AppManager.selectUser!.id]);
 
-    _rusuTimer = Timer.periodic(Duration(milliseconds: AppDefine.absenceSec1), (Timer timer) {
+    _rusuTimer = Timer.periodic(const Duration(milliseconds: AppDefine.absenceSec1), (Timer timer) {
       if (!_active || AppManager.status == AppStatus.Talk) {
         print('[DEBUG PRINT]  rusu timer in talk');
         return;
       }
-      _cancelcall();
+      _cancelCall(isClose: false);
       setState(() {
         _statusImage = ImageName.rusu;
       });
@@ -268,14 +268,16 @@ class RoomTalkPageState extends State<RoomTalkPage>
     audio.stopCall();
   }
 
-  void _cancelcall() {
+  void _cancelCall({bool isClose = true}) {
     if (socketservice.isConnect()) {
       socketservice.io.emit("call_cancel", [AppManager.selectUser!.id]);
     }
     audio.stopCall();
     _statusImage = '';
     setAppStatus(AppStatus.None);
-    _close();
+    if (isClose) {
+      _close();
+    }
   }
 
   void _rejectCall() {
@@ -358,6 +360,12 @@ class RoomTalkPageState extends State<RoomTalkPage>
   }
 
   Future<void> _callNotAuth() async {
+    if (AppManager.selectUser != null) {
+      if (AppManager.selectUser!.id.startsWith('@')) {
+        print('call not auth is not show no call to @');
+        return;
+      }
+    }
     audio.stopCall();
     _statusImage = '';
     setAppStatus(AppStatus.None);
@@ -787,29 +795,14 @@ class RoomTalkPageState extends State<RoomTalkPage>
   /// record
   /// *******************************************************************************************
   Future<void> _requestedRecord(String udid, String recid) async {
-    var value = await showDialog(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text('確認'),
-        content: Text('録画を開始してもよろしいですか？'),
-        actions: <Widget>[
-          SimpleDialogOption(child: Text('はい'),onPressed: (){Navigator.pop(context, true);},),
-          SimpleDialogOption(child: Text('いいえ'),onPressed: (){Navigator.pop(context, false);},),
-        ],
-      ),
-    );
-    if (value) {
-      AppManager.recordId = recid;
-      var sendData = {
-        'recid': AppManager.recordId,
-        'to': AppManager.talkId1
-      };
-      socketservice.io.emit("request_record_accept", [sendData]);
-      AppManager.recordId = '${AppManager.recordId}_2';
-      _startRecord();
-    } else {
-      socketservice.io.emit("request_record_reject", [AppManager.talkId1]);
-    }
+    AppManager.recordId = recid;
+    var sendData = {
+      'recid': AppManager.recordId,
+      'to': AppManager.talkId1
+    };
+    socketservice.io.emit("request_record_accept", [sendData]);
+    AppManager.recordId = '${AppManager.recordId}_2';
+    _startRecord();
   }
 
   void _startRecord() {
@@ -857,7 +850,7 @@ class RoomTalkPageState extends State<RoomTalkPage>
     }
     _tapping = true;
     if (AppManager.status == AppStatus.Call) {
-      _cancelcall();
+      _cancelCall();
     } else if (AppManager.selectUser?.call == 1) {
       _response();
     } else {

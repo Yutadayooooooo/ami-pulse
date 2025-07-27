@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:amiapp/helpers/staff_util.dart';
 import 'package:amiapp/pages/staff/staff_web_page.dart';
 import 'package:amiapp/widgets/biosilver_popup_widget.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -20,7 +22,6 @@ import 'package:amiapp/pages/singin/signin_page.dart';
 import 'package:amiapp/services/appmanager.dart';
 import 'package:amiapp/services/audio_service.dart';
 import 'package:amiapp/services/socket_io_service.dart';
-
 import '../../helpers/widget_util.dart';
 import '../../services/sensor.dart';
 import '../common/webview_page.dart';
@@ -40,9 +41,13 @@ class _StaffPageState extends State<StaffPage>
   bool _isconnect = false;
   List<Address> addressList = [];
   List<dynamic> _callStatuses = [];
+  Map<String, Map<String, dynamic>> _spo2Result = {};
   bool _islist = false;
   bool _isActive = false;
   Widget? biosilverPopup;
+  Timer? _buttonCallTimer;
+  Timer? _webLiveImageTimer;
+  Timer? _showSpo2Timer;
 
   @override
   void initState() {
@@ -74,6 +79,7 @@ class _StaffPageState extends State<StaffPage>
       _requestPermission();
       _loadAddress();
       socketservice.startConnectTimer();
+      _startButtonCallTimer();
 
       if (socketservice.connected) {
         _isconnect = true;
@@ -86,6 +92,13 @@ class _StaffPageState extends State<StaffPage>
 
       if (AppManager.appsettings['SENSOR1'] == '1' || AppManager.appsettings['SENSOR2'] == '1' || AppManager.appsettings['SENSOR3'] == '1' || AppManager.appsettings['SENSOR5'] == '1') {
         sensorService.startWatch();
+      }
+
+      if (AppDefine.useWebLiveImage) {
+        _startWebLiveImageTimer();
+      }
+      if (AppDefine.showSpo2) {
+        _startShowSpo2Timer();
       }
 
       setState(() {
@@ -108,7 +121,15 @@ class _StaffPageState extends State<StaffPage>
 
       socketservice.reconnect = true;
       socketservice.startConnectTimer();
+      _startButtonCallTimer();
+      if (AppDefine.useWebLiveImage) {
+        _startWebLiveImageTimer();
+      }
+      if (AppDefine.showSpo2) {
+        _startShowSpo2Timer();
+      }
     } else if (state == AppLifecycleState.paused) {
+      _stopTimers();
       sensorService.stopWatch();
 
       socketservice.reconnect = false;
@@ -201,6 +222,206 @@ class _StaffPageState extends State<StaffPage>
     });
   }
 
+  void _stopTimers() {
+    _stopButtonCallTimer();
+    _stopWebLiveImageTimer();
+    _stopShowSpo2Timer();
+  }
+
+  void _stopShowSpo2Timer() {
+    print('called stop show spo2 timer');
+    if (_showSpo2Timer != null) {
+      print('stop show spo2 timer');
+      _showSpo2Timer!.cancel();
+    }
+  }
+
+  void _startShowSpo2Timer() {
+    _stopShowSpo2Timer();
+
+    _showSpo2Timer = Timer.periodic(const Duration(seconds: 10), (Timer timer) {
+      _checkShowSpo2();
+    });
+  }
+
+  Future<void> _checkShowSpo2() async {
+    if (AppManager.status != AppStatus.None) {
+      return;
+    }
+    _spo2Result.clear();
+    var addressStore = context.read<AddressStore>();
+    var isManagerList = AppManager.isManager && AppManager.selectCode.isEmpty;
+    var list = isManagerList ? addressStore.managerList() : addressStore.staffList();
+    var ids = list.map((data) => data.id.toString()).toList();
+    final postData =
+    {
+      'isManager': AppManager.isManager && AppManager.selectCode.isEmpty ? '1' : '0',
+      'ids': jsonEncode(ids)
+    };
+
+
+    final dio = Dio();
+    var data = await dio.post(
+      '${AppDefine.baseURL}app/spo2_value',
+      data: FormData.fromMap(postData),
+      options: Options(headers: {
+        HttpHeaders.contentTypeHeader: "application/json",
+      }),
+    ).then((response) {
+      return response.data;
+    }).catchError((err) {
+      print(err);
+      return null;
+    });
+
+    if (data == null) {
+      return;
+    }
+
+    print(ids);
+    print(data);
+    var isError = false;
+    ids.forEach((udid) {
+      if (data[udid] != null) {
+        print(udid);
+        _spo2Result[udid] = data[udid];
+        if (data[udid]['err1'].toString().isNotEmpty) {
+          isError = true;
+        }
+        if (data[udid]['err2'].toString().isNotEmpty) {
+          isError = true;
+        }
+        addressStore.setSensor(udid, data[udid]['spo2'].toString());
+      }
+    });
+    if (isError) {
+      audio.spo2();
+    }
+    setState(() {
+
+    });
+  }
+
+  void _stopWebLiveImageTimer() {
+    print('called stop web live image timer');
+    if (_webLiveImageTimer != null) {
+      print('stop web live image timer');
+      _webLiveImageTimer!.cancel();
+    }
+  }
+
+  void _startWebLiveImageTimer() {
+    _stopWebLiveImageTimer();
+
+    _webLiveImageTimer = Timer.periodic(const Duration(seconds: 10), (Timer timer) {
+      _checkWebLiveImage();
+    });
+  }
+
+  Future<void> _checkWebLiveImage() async {
+    if (AppManager.status != AppStatus.None) {
+      return;
+    }
+    var addressStore = context.read<AddressStore>();
+    var isManagerList = AppManager.isManager && AppManager.selectCode.isEmpty;
+    var list = isManagerList ? addressStore.managerList() : addressStore.staffList();
+    var ids = list.map((data) => data.id.toString()).toList();
+
+    final dio = Dio();
+    var data = await dio.post(
+      '${AppDefine.baseURL}app/live_image',
+      data: FormData.fromMap(
+          {
+            'isManager': AppManager.isManager && AppManager.selectCode.isEmpty ? '1' : '0',
+            'ids': jsonEncode(ids)
+          }
+      ),
+      options: Options(headers: {
+        HttpHeaders.contentTypeHeader: "application/json",
+      }),
+    ).then((response) {
+      return response.data;
+    }).catchError((err) {
+      print(err);
+      return null;
+    });
+
+    if (data == null) {
+      return;
+    }
+
+    ids.forEach((udid) {
+      if (data[udid] != null) {
+        print(udid);
+        var image = data[udid];
+        var base64Pos = image.indexOf('base64,');
+        if (base64Pos >= 0) {
+          image = image.substring(base64Pos + 'base64,'.length);
+        }
+        var image64 = image.replaceAll("\r\n", "");
+        // print(image64);
+        addressStore.setLiveImage(udid, image64);
+      }
+    });
+
+  }
+
+  void _stopButtonCallTimer() {
+    print('called stop button call timer');
+    if (_buttonCallTimer != null) {
+      print('stop button call timer');
+      _buttonCallTimer!.cancel();
+    }
+  }
+
+  void _startButtonCallTimer() {
+    _stopButtonCallTimer();
+
+    _buttonCallTimer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
+      _checkButtonCall();
+    });
+  }
+
+  Future<void> _checkButtonCall() async {
+    var prefs = await SharedPreferences.getInstance();
+    String? targetId = prefs.getString('bcId');
+
+    if (!mounted) {
+      return;
+    }
+
+    if (targetId != null) {
+      prefs.remove('bcId');
+
+      print('check button call: $targetId');
+      var addressStore = context.read<AddressStore>();
+      final index = addressStore.findAddress(targetId);
+      if (index < 0) {
+        print('check button call: $targetId not exist');
+        return;
+      }
+      var address = addressStore.find(targetId)!;
+      if (!AppManager.isAuthReceive(address)) {
+        print('check button call: $targetId not auth');
+        return;
+      }
+      if (address.call == 1) {
+        print('check button call: $targetId is calling');
+        return;
+      }
+      if (AppManager.status == AppStatus.Call ||
+          AppManager.status == AppStatus.Talk ||
+          AppManager.status == AppStatus.Multi ||
+          AppManager.status == AppStatus.MultiToTalk) {
+      } else {
+        audio.stopRingtone();
+        audio.buttonCall();
+      }
+
+      addressStore.setCalled(targetId, 1);
+    }
+  }
+
   Widget _addressCell(Address address) {
     // print("addressCell " + address.name);
     // print(address.status);
@@ -252,9 +473,6 @@ class _StaffPageState extends State<StaffPage>
     }
     else if (address.status == 9) {
       liveText = 'LIVE';
-      if (address.liveimage.isNotEmpty) {
-        bytes = base64Decode(address.liveimage);
-      }
     }
     else if (address.status == -1) {
       if (address.sensors.isNotEmpty) {
@@ -269,6 +487,10 @@ class _StaffPageState extends State<StaffPage>
         //   imageName = sensorImage;
         // }
       }
+    }
+
+    if ((imageName == 'assets/images/status/dummy.png' || imageName == 'assets/images/status/addr.png') && address.liveimage.isNotEmpty) {
+      bytes = base64Decode(address.liveimage);
     }
 
     var imageWidget = Image.asset(
@@ -289,13 +511,13 @@ class _StaffPageState extends State<StaffPage>
       children: [
         Container(
           color: const Color.fromARGB(255, 80, 80, 80),
-          height: 21,
+          height: 21,//21
           child: Text(
             address.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 16,
+              fontSize: 15,//16
               color: Colors.white,
             ),
           ),
@@ -326,7 +548,119 @@ class _StaffPageState extends State<StaffPage>
             ),
           ),
         ),
+        if (AppDefine.showSpo2)
+          _spo2ValueWidget(address),
       ],
+    );
+  }
+
+  Widget _spo2ValueWidget(Address address) {
+    double widgetHeight = 28;//30
+    double valueFontSize = 26.0;
+    double unitFontSize = 18.0;
+    double margin = 4.0;
+    double baseline = 27.0;//26.0
+
+    final Size size = MediaQuery.of(context).size;
+    if (size.width > 500) {
+      widgetHeight = 38;//48数値の背景グレーの高さ
+      valueFontSize = 44;//54フォントの大きさ
+      unitFontSize = 12;//24%PRのフォントの大きさ
+      margin = 5;//20数値の間隔
+      baseline = 38.0;//44.0数値の上下位置
+    } else if (AppManager.appsettings['DISPLAYNUM'].toString() == '5') {
+      widgetHeight = 16;//16
+      valueFontSize = 14;//14
+      unitFontSize = 12;//12
+      margin = 3;
+      baseline = 16.0;//16.0
+    }
+    if (_spo2Result[address.id] == null) {
+      return Container(
+        color: const Color.fromARGB(255, 80, 80, 80),
+        height: widgetHeight + 6,
+      );
+    }
+    var data = _spo2Result[address.id]!;
+    var isError = false;
+    if (data['err1'].toString().isNotEmpty) {
+      isError = true;
+    }
+    if (data['err2'].toString().isNotEmpty) {
+      isError = true;
+    }
+    const spo2Color = Color.fromARGB(255, 107, 231, 252);
+    const pulseColor = Color.fromARGB(255, 239, 134, 50);
+
+    return Container(
+      padding: const EdgeInsets.only(bottom: 6.0),
+      color: isError ? const Color.fromARGB(255, 227, 53, 35) :  const Color.fromARGB(255, 80, 80, 80),
+      child: Container(
+        height: widgetHeight,
+        child:
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          // crossAxisAlignment: CrossAxisAlignment.baseline,
+          // textBaseline: TextBaseline.alphabetic,
+          children: [
+            Baseline(
+              baseline: baseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                data['spo2'].toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: valueFontSize,
+                  fontWeight: FontWeight.w600,
+                  color: isError ? Colors.white : spo2Color,
+                ),
+              ),
+            ),
+            Baseline(
+              baseline: baseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                '％',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: unitFontSize,
+                  color: isError ? Colors.white : spo2Color,
+                ),
+              ),
+            ),
+            SizedBox(width: margin,),
+            Baseline(
+              baseline: baseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                data['pulse'].toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: valueFontSize * 0.8,
+                  fontWeight: FontWeight.w600,
+                  color: isError ? Colors.white : pulseColor,
+                ),
+              ),
+            ),
+            Baseline(
+              baseline: baseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                'PR',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: unitFontSize * 0.8,
+                  color: isError ? Colors.white : pulseColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -367,9 +701,9 @@ class _StaffPageState extends State<StaffPage>
 
     return Container(
       decoration: const BoxDecoration(
-        color: Color.fromARGB(255, 30, 30, 30),
+        color: Color.fromARGB(255, 30, 30, 30),//名前の背景
         border: Border(
-          bottom: BorderSide(color: Color.fromARGB(255, 80, 80, 80)),
+          bottom: BorderSide(color: Color.fromARGB(255, 80, 80, 80)),//アイコンの背景
         ),
       ),
       child: Row(
@@ -478,7 +812,12 @@ class _StaffPageState extends State<StaffPage>
       return StaffUtil.managerAddressListCell(size, address, _selectManagerAddress, _talkHistoryButton, _graphButton);
     }
 
-    return StaffUtil.managerAddressCell(address, _selectManagerAddress);
+    var addressStore = context.read<AddressStore>();
+    var tvAddress = addressStore.find('${address.code}_TV001');
+    if (AppDefine.showSpo2) {
+      return StaffUtil.managerAddressCell(address, tvAddress, _selectManagerAddress, spo2ValueWidget: _spo2ValueWidget(address));
+    }
+    return StaffUtil.managerAddressCell(address, tvAddress, _selectManagerAddress);
   }
 
   Future<void> _selectManagerAddress(Address address) async {
@@ -636,6 +975,9 @@ class _StaffPageState extends State<StaffPage>
   Future<void> _selectAddress(Address address) async {
     AppManager.selectUser = address;
     audio.stopButtonCall();
+    if (AppDefine.showSpo2) {
+      audio.stopSpo2();
+    }
 
     if (address.sensors.isNotEmpty) {
       setState(() {
@@ -684,6 +1026,7 @@ class _StaffPageState extends State<StaffPage>
   }
 
   Future<void> _toSetting() async {
+    _stopTimers();
     _disconnect();
     context.read<AddressStore>().clear();
     await Navigator.of(context, rootNavigator: true)
@@ -763,7 +1106,11 @@ class _StaffPageState extends State<StaffPage>
               var colWidth =
                   (maxWidth - (gridSpacing * (cols - 1) + gridPadding * 2)) /
                       cols;
-              var colHeight = (colWidth / 3 * 2) + 20;
+              var colHeight = (colWidth / 3 * 2);
+              if (AppDefine.showSpo2) {
+                colHeight += 40;
+              }
+              colHeight += 20;
 
               if (_islist) {
                 cols = 1;
@@ -839,29 +1186,29 @@ class _StaffPageState extends State<StaffPage>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              SizedBox(
-                                width: 64.0,
-                                height: iconSize - 20.0,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    primary: Colors.blue,
-                                    onPrimary: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  child: const Text("Web会議",
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  onPressed: () async {
-                                    _toMeet();
-                                  },
-                                ),
-                              ),
+                              // SizedBox(
+                              //   width: 64.0,
+                              //   height: iconSize - 20.0,
+                              //   child: ElevatedButton(
+                              //     style: ElevatedButton.styleFrom(
+                              //       primary: Colors.blue,
+                              //       onPrimary: Colors.white,
+                              //       padding: const EdgeInsets.symmetric(horizontal: 2),
+                              //       shape: RoundedRectangleBorder(
+                              //         borderRadius: BorderRadius.circular(8),
+                              //       ),
+                              //     ),
+                              //     child: const Text("Web会議",
+                              //       style: TextStyle(
+                              //         fontSize: 12,
+                              //         color: Colors.white,
+                              //       ),
+                              //     ),
+                              //     onPressed: () async {
+                              //       _toMeet();
+                              //     },
+                              //   ),
+                              // ),
                               const SizedBox(width: 8,),
                               SizedBox(
                                 width: 50.0,
@@ -1012,6 +1359,7 @@ class _StaffPageState extends State<StaffPage>
       if (data['productName'] == '%logined') {
         // AppManager.toast("ログイン済のアカウントです。");
         // return;
+        return;
       }
       setState(() {
         _isconnect = true;

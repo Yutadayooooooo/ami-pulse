@@ -51,7 +51,8 @@ class SettingSelectPageState extends State<SettingSelectPage> {
       data = [
         ['2', '2'],
         ['3', '3'],
-        ['5', '5']
+        ['5', '5'],
+        ['7', '7']
       ];
     } else if (_key == 'SLEEP_CLOCK') {
       title = '時計';
@@ -71,6 +72,14 @@ class SettingSelectPageState extends State<SettingSelectPage> {
       title = '着信音';
       data = AppManager.ringtones;
       data.insert(0, ['0', '標準']);
+    } else if (_key == 'WEBLIVEIMAGEINTERVAL') {
+      title = '撮影データ更新間隔';
+      data = [
+        ['1', '10秒'],
+        ['2', '20秒'],
+        ['3', '30秒'],
+        ['6', '60秒'],
+      ];
     }
   }
 
@@ -194,7 +203,7 @@ class SettingSelectPageState extends State<SettingSelectPage> {
           AppManager.saveSetting(_key, _value);
         } else if (_key == 'SLEEP_CLOCK' || _key == 'DISPLAYNUM') {
           AppManager.saveAppSetting(_key, _value);
-        } else if (_key == 'SLEEPMODEBRIGHTNESS') {
+        } else if (_key == 'SLEEPMODEBRIGHTNESS' || _key == 'WEBLIVEIMAGEINTERVAL') {
           AppManager.saveAppSetting(_key, _value);
         } else if (_key == 'RINGTONE') {
           AppManager.saveAppSetting(_key, _value);
