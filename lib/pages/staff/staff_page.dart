@@ -48,6 +48,10 @@ class _StaffPageState extends State<StaffPage>
   Timer? _buttonCallTimer;
   Timer? _webLiveImageTimer;
   Timer? _showSpo2Timer;
+  // ミュート状態管理（グローバル同期対応）
+  Map<String, bool> _mutedUsers = {};
+  Map<String, Timer?> _muteTimers = {};
+  Map<String, DateTime?> _muteStartTimes = {};
 
   @override
   void initState() {
@@ -145,6 +149,10 @@ class _StaffPageState extends State<StaffPage>
   @override
   void dispose() {
     print('staff dispose');
+    // ミュートタイマーをクリーンアップ
+    _muteTimers.values.forEach((timer) => timer?.cancel());
+    _muteTimers.clear();
+    _muteStartTimes.clear();
     // socketservice.delegate = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -228,6 +236,162 @@ class _StaffPageState extends State<StaffPage>
     _stopShowSpo2Timer();
   }
 
+  // ミュート機能（全ユーザー同期対応）
+  void _muteUser(String userId) {
+    print('_muteUser called for userId: $userId');
+    final now = DateTime.now();
+    setState(() {
+      _mutedUsers[userId] = true;
+      _muteStartTimes[userId] = now;
+    });
+    
+    // 既存のタイマーがある場合はキャンセル
+    _muteTimers[userId]?.cancel();
+    
+    // ソケット経由で他のユーザーにミュート状態を送信（既存パターンに合わせる）
+    if (socketservice.connected) {
+      final muteData = {
+        'MYID': AppManager.myId,
+        'TARGET_ID': userId,
+        'MUTED': true,
+        'START_TIME': now.millisecondsSinceEpoch,
+        'TIMESTAMP': now.toIso8601String()
+      };
+      
+      print('Sending mute data via status_change: $muteData');
+      
+      // 既存の status_change パターンを使用
+      socketservice.io.emit("status_change", {
+        'message': 'spo2_mute_status',
+        'info': muteData
+      });
+      
+      // app_message形式でも送信
+      socketservice.io.emit("app_message", {
+        'message': 'spo2_mute_status',
+        'info': muteData
+      });
+      
+      // 直接emit
+      socketservice.io.emit("spo2_mute_status", muteData);
+    }
+    
+    // 2分後にミュート解除
+    _muteTimers[userId] = Timer(Duration(minutes: 2), () {
+      _unmuteUserInternal(userId, true);
+    });
+    
+    // 音を即座に停止
+    audio.stopSpo2();
+    print('Audio stopped for userId: $userId');
+  }
+
+  void _unmuteUser(String userId) {
+    _unmuteUserInternal(userId, true);
+  }
+
+  void _unmuteUserInternal(String userId, bool sendToOthers) {
+    print('_unmuteUserInternal called for userId: $userId, sendToOthers: $sendToOthers');
+    setState(() {
+      _mutedUsers[userId] = false;
+      _muteStartTimes[userId] = null;
+    });
+    _muteTimers[userId]?.cancel();
+    _muteTimers.remove(userId);
+    
+    // ソケット経由で他のユーザーにミュート解除状態を送信
+    if (sendToOthers && socketservice.connected) {
+      final unmuteData = {
+        'MYID': AppManager.myId,
+        'TARGET_ID': userId,
+        'MUTED': false,
+        'START_TIME': null,
+        'TIMESTAMP': DateTime.now().toIso8601String()
+      };
+      
+      print('Sending unmute data via status_change: $unmuteData');
+      
+      // 既存の status_change パターンを使用
+      socketservice.io.emit("status_change", {
+        'message': 'spo2_mute_status',
+        'info': unmuteData
+      });
+      
+      // app_message形式でも送信
+      socketservice.io.emit("app_message", {
+        'message': 'spo2_mute_status',
+        'info': unmuteData
+      });
+      
+      // 直接emit
+      socketservice.io.emit("spo2_mute_status", unmuteData);
+    }
+  }
+
+  bool _isUserMuted(String userId) {
+    return _mutedUsers[userId] ?? false;
+  }
+
+  // 他のユーザーからのミュート状態を受信（改良版）
+  void _handleRemoteMuteState(Map<String, dynamic> data) {
+    print('_handleRemoteMuteState received: $data');
+    
+    final senderId = data['MYID'] as String?;
+    final targetId = data['TARGET_ID'] as String?;
+    final muted = data['MUTED'] as bool? ?? false;
+    final startTime = data['START_TIME'] as int?;
+    
+    print('Processing mute state - senderId: $senderId, targetId: $targetId, muted: $muted, myId: ${AppManager.myId}');
+    
+    // 自分が送信したメッセージは無視
+    if (senderId == AppManager.myId || targetId == null) {
+      print('Ignoring own message or null targetId');
+      return;
+    }
+    
+    if (muted && startTime != null) {
+      final muteStartTime = DateTime.fromMillisecondsSinceEpoch(startTime);
+      final now = DateTime.now();
+      final elapsed = now.difference(muteStartTime);
+      
+      print('Mute elapsed time: ${elapsed.inSeconds} seconds');
+      
+      // 2分以内の場合のみミュート状態を適用
+      if (elapsed.inMinutes < 2) {
+        print('Applying mute state for targetId: $targetId');
+        setState(() {
+          _mutedUsers[targetId] = true;
+          _muteStartTimes[targetId] = muteStartTime;
+        });
+        
+        // 既存のタイマーをキャンセル
+        _muteTimers[targetId]?.cancel();
+        
+        // 残り時間でタイマーを設定
+        final remainingTime = Duration(minutes: 2) - elapsed;
+        print('Setting timer for remaining time: ${remainingTime.inSeconds} seconds');
+        _muteTimers[targetId] = Timer(remainingTime, () {
+          _unmuteUserInternal(targetId, false);
+        });
+        
+        // 音を停止
+        audio.stopSpo2();
+        print('Audio stopped due to remote mute for targetId: $targetId');
+      } else {
+        print('Mute time exceeded, ignoring');
+      }
+    } else {
+      // ミュート解除
+      print('Applying unmute state for targetId: $targetId');
+      setState(() {
+        _mutedUsers[targetId] = false;
+        _muteStartTimes[targetId] = null;
+      });
+      _muteTimers[targetId]?.cancel();
+      _muteTimers.remove(targetId);
+    }
+  }
+
   void _stopShowSpo2Timer() {
     print('called stop show spo2 timer');
     if (_showSpo2Timer != null) {
@@ -259,7 +423,6 @@ class _StaffPageState extends State<StaffPage>
       'ids': jsonEncode(ids)
     };
 
-
     final dio = Dio();
     var data = await dio.post(
       '${AppDefine.baseURL}app/spo2_value',
@@ -280,23 +443,40 @@ class _StaffPageState extends State<StaffPage>
 
     print(ids);
     print(data);
-    var isError = false;
+    var hasUnmutedError = false;
+    var anyError = false;
     ids.forEach((udid) {
       if (data[udid] != null) {
         print(udid);
         _spo2Result[udid] = data[udid];
+        
+        bool userHasError = false;
         if (data[udid]['err1'].toString().isNotEmpty) {
-          isError = true;
+          userHasError = true;
+          anyError = true;
         }
         if (data[udid]['err2'].toString().isNotEmpty) {
-          isError = true;
+          userHasError = true;
+          anyError = true;
         }
+        
+        // ミュートされていないユーザーにエラーがある場合
+        if (userHasError && !_isUserMuted(udid)) {
+          hasUnmutedError = true;
+        }
+        
         addressStore.setSensor(udid, data[udid]['spo2'].toString());
       }
     });
-    if (isError) {
+    
+    // ミュートされていないユーザーにエラーがある場合のみ音を鳴らす
+    if (hasUnmutedError) {
       audio.spo2();
+    } else if (anyError) {
+      // エラーはあるがすべてミュートされている場合は音を停止
+      audio.stopSpo2();
     }
+    
     setState(() {
 
     });
@@ -506,20 +686,64 @@ class _StaffPageState extends State<StaffPage>
       );
     }
 
+    // エラー状態チェック（詳細にチェック）
+    bool hasError = false;
+    if (_spo2Result[address.id] != null) {
+      var data = _spo2Result[address.id]!;
+      // err1もerr2も空文字列でない場合はエラー
+      if ((data['err1']?.toString() ?? '').isNotEmpty || 
+          (data['err2']?.toString() ?? '').isNotEmpty) {
+        hasError = true;
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
           color: const Color.fromARGB(255, 80, 80, 80),
           height: 21,//21
-          child: Text(
-            address.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 15,//16
-              color: Colors.white,
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  address.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,//16
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              // エラーがある場合のみミュートボタンを表示
+              if (hasError && AppDefine.showSpo2)
+                GestureDetector(
+                  onTap: () {
+                    if (_isUserMuted(address.id)) {
+                      _unmuteUser(address.id);
+                    } else {
+                      _muteUser(address.id);
+                    }
+                  },
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    margin: EdgeInsets.only(right: 4),
+                    decoration: BoxDecoration(
+                      color: _isUserMuted(address.id) ? Colors.orange : Colors.red,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      _isUserMuted(address.id) ? '停止中' : '停止',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
         Expanded(
@@ -1335,6 +1559,27 @@ class _StaffPageState extends State<StaffPage>
     }
 
     socketservice.delegatorLogin(useType);
+    
+    // 接続後、現在のミュート状態を他のユーザーに通知
+    if (_mutedUsers.isNotEmpty) {
+      _mutedUsers.forEach((userId, isMuted) {
+        if (isMuted && _muteStartTimes[userId] != null) {
+          final muteData = {
+            'MYID': AppManager.myId,
+            'TARGET_ID': userId,
+            'MUTED': true,
+            'START_TIME': _muteStartTimes[userId]!.millisecondsSinceEpoch,
+            'TIMESTAMP': DateTime.now().toIso8601String()
+          };
+          
+          socketservice.io.emit("spo2_mute_status", muteData);
+          socketservice.io.emit("app_message", {
+            'message': 'spo2_mute_status',
+            'info': muteData
+          });
+        }
+      });
+    }
   }
 
   @override
@@ -1353,7 +1598,7 @@ class _StaffPageState extends State<StaffPage>
     if (!_isActive) {
       return;
     }
-    // print(data);
+    print('onAppMessage received: $data');
     String message = data['message'];
     if (message == 'from_server') {
       if (data['productName'] == '%logined') {
@@ -1369,6 +1614,24 @@ class _StaffPageState extends State<StaffPage>
       // TODO: implement _checkPushSensor
       // _checkPushSensor();
     }
+    else if (message == 'spo2_mute_status') {
+      print('Received spo2_mute_status message');
+      // 他のユーザーからのミュート状態を受信
+      _handleRemoteMuteState(data['info'] ?? data);
+    }
+    else if (message == 'spo2_mute') {
+      print('Received spo2_mute message (legacy)');
+      // 他のユーザーからのミュート状態を受信（レガシー形式）
+      _handleRemoteMuteState(data['info'] ?? data);
+    }
+    else if (message == 'broadcast_message') {
+      print('Received broadcast_message');
+      final broadcastData = data['data'] ?? data['info'];
+      final type = data['type'] ?? broadcastData?['type'];
+      if (type == 'spo2_mute' && broadcastData != null) {
+        _handleRemoteMuteState(broadcastData);
+      }
+    }
     else if (message == 'clients_status') {
       var statuses = data['data'];
       statuses.forEach((udid, value) {
@@ -1382,6 +1645,13 @@ class _StaffPageState extends State<StaffPage>
       }
     }
     else if (message == 'status_change') {
+      // 既存のstatus_changeハンドリングに追加
+      if (data["info"] != null && data["info"]["message"] == 'spo2_mute_status') {
+        print('Received spo2_mute_status via status_change');
+        _handleRemoteMuteState(data["info"]);
+        return;
+      }
+      
       if (data["info"]["MYID"] != null && data["info"]["STATUS"] != null) {
         if (!mounted) {
           return;
